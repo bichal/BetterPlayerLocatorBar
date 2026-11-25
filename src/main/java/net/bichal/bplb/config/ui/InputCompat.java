@@ -13,12 +13,20 @@ import net.minecraft.client.input.MouseButtonInfo;
 public final class InputCompat {
     private InputCompat() {}
 
+    /**
+     * Clicks a text field that does not belong to the screen's widget list. From 1.21.9 the screen,
+     * not the field, hands focus to the clicked child, so the focus has to be set here as well.
+     */
     public static boolean click(EditBox box, double x, double y, int button) {
+        boolean over = box.isMouseOver(x, y);
+        boolean handled;
         //? if >=1.21.9 {
-        /*return box.mouseClicked(new MouseButtonEvent(x, y, new MouseButtonInfo(button, 0)), false);
+        /*handled = box.mouseClicked(new MouseButtonEvent(x, y, new MouseButtonInfo(button, 0)), false);
         *///?} else {
-        return box.mouseClicked(x, y, button);
+        handled = box.mouseClicked(x, y, button);
         //?}
+        if (button == 0) box.setFocused(over);
+        return handled || (over && button == 0);
     }
 
     public static boolean key(EditBox box, int keyCode, int scanCode, int modifiers) {

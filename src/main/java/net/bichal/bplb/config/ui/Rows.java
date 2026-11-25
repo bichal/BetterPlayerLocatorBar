@@ -1,6 +1,7 @@
 package net.bichal.bplb.config.ui;
 
 import net.bichal.bplb.client.render.GuiCompat;
+import net.bichal.bplb.client.render.RenderAddons;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -382,6 +383,8 @@ public final class Rows {
         private final Runnable toggle;
         private final Runnable remove;
         private final Supplier<String> query;
+        private java.util.UUID uuid;
+        private boolean uuidResolved;
 
         public PlayerHeader(String name, Supplier<String> query, BooleanSupplier expanded, Runnable toggle, Runnable remove) {
             this.name = name;
@@ -396,12 +399,27 @@ public final class Rows {
             return "player." + name;
         }
 
+        public String name() {
+            return name;
+        }
+
+        /** Looked up once: the lookup reads a file, which must not happen every frame. */
+        private java.util.UUID uuid() {
+            if (!uuidResolved) {
+                uuidResolved = true;
+                uuid = RenderAddons.getUuidFromCache(name);
+            }
+            return uuid;
+        }
+
         @Override
         public void render(GuiGraphics g, int x, int y, int width, int mouseX, int mouseY, boolean hovered) {
             background(g, x, y, width, hovered);
             Font font = font();
             g.drawString(font, expanded.getAsBoolean() ? "v" : ">", x + PAD, textY(y), Theme.TEXT_DIM, false);
-            drawLabel(g, Component.literal(name), x + PAD + 12, textY(y), Theme.TEXT, query.get());
+            int face = Row.HEIGHT - 8;
+            RenderAddons.renderPlayerFace(g, name, uuid(), x + PAD + 12, y + 3, face, 1.0f);
+            drawLabel(g, Component.literal(name), x + PAD + 12 + face + 6, textY(y), Theme.TEXT, query.get());
             int rx = x + width - PAD - 18;
             boolean overRemove = mouseX >= rx && mouseX < rx + 18 && mouseY >= y && mouseY < y + Row.HEIGHT - 2;
             g.fill(rx, y + 2, rx + 18, y + Row.HEIGHT - 4, overRemove ? Theme.DANGER : Theme.TRACK);

@@ -61,6 +61,8 @@ public class ConfigScreen extends Screen {
     private static final int PREVIEW_SIZE = 40;
     private static final int PREVIEW_PANEL_WIDTH = 84;
     private static final int TAB_HEIGHT = 20;
+    private static final int LIST_PAD = 4;
+    private static final int SCROLLBAR_LANE = 6;
 
     private final Screen parent;
     private final Config workingConfig;
@@ -78,6 +80,8 @@ public class ConfigScreen extends Screen {
     private int sidebarLeft, sidebarWidth;
     private int previewLeft;
     private boolean showPreview;
+    private String selectedPlayer;
+    private UUID selectedUuid;
 
     public ConfigScreen(Screen parent) {
         super(Component.translatable(Constants.CONFIG_KEY_PREFIX + "title"));
@@ -95,10 +99,11 @@ public class ConfigScreen extends Screen {
         previewLeft = this.width - MARGIN - PREVIEW_PANEL_WIDTH;
         listRight = showPreview ? previewLeft - 8 : this.width - MARGIN;
         listTop = 52;
-        listBottom = this.height - 36;
+        listBottom = this.height - 44;
 
         String previous = searchBox != null ? searchBox.getValue() : "";
-        searchBox = new EditBox(this.font, listLeft, 28, Math.min(220, listRight - listLeft), 18, Component.translatable("bplb.config.search"));
+        int searchWidth = Math.min(220, listRight - listLeft);
+        searchBox = new EditBox(this.font, (this.width - searchWidth) / 2, 28, searchWidth, 18, Component.translatable("bplb.config.search"));
         searchBox.setHint(Component.translatable("bplb.config.search").withStyle(ChatFormatting.GRAY));
         searchBox.setValue(previous);
         searchBox.setResponder(text -> {
@@ -111,7 +116,7 @@ public class ConfigScreen extends Screen {
         int buttonWidth = Constants.CONFIG_BUTTON_WIDTH;
         int gap = Constants.CONFIG_BUTTON_SPACING;
         int startX = this.width / 2 - (buttonWidth * 3 + gap * 2) / 2;
-        int y = this.height - 28;
+        int y = this.height - 38;
         this.addRenderableWidget(Button.builder(CommonComponents.GUI_CANCEL, b -> this.onClose()).bounds(startX, y, buttonWidth, 20).build());
         applyButton = this.addRenderableWidget(Button.builder(Component.translatable("screen.bplb.config.apply"), b -> applyChanges()).bounds(startX + buttonWidth + gap, y, buttonWidth, 20).build());
         doneButton = this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> {
@@ -240,6 +245,8 @@ public class ConfigScreen extends Screen {
                 name -> {
                     w.getPlayerConfigs().put(name, new Config.PlayerAppearance());
                     w.setPlayerExpanded(name, true);
+                    selectedPlayer = name;
+                    selectedUuid = getUuidFromCache(name);
                     changed();
                     rebuildRows();
                 }));
@@ -320,11 +327,12 @@ public class ConfigScreen extends Screen {
     }
 
     private int rowX() {
-        return listLeft;
+        return listLeft + LIST_PAD;
     }
 
+    /** Equal margins on both sides; the scrollbar gets its own lane while it is shown. */
     private int rowWidth() {
-        return listRight - listLeft - 8;
+        return listRight - listLeft - LIST_PAD * 2 - (showScrollbar() ? SCROLLBAR_LANE : 0);
     }
 
     /** Index of the row under the pointer, or -1. */
@@ -373,7 +381,7 @@ public class ConfigScreen extends Screen {
                 ? Component.translatable("bplb.config.local_mode_warning").withStyle(ChatFormatting.RED)
                 : Component.translatable("bplb.config.remote_mode").withStyle(ChatFormatting.GREEN);
         //?}
-        g.drawString(this.font, mode, this.width - this.font.width(mode) - 5, this.height - 12, Theme.TEXT, false);
+        g.drawString(this.font, mode, (this.width - this.font.width(mode)) / 2, this.height - 13, Theme.TEXT, false);
     }
 
     private void renderSidebar(GuiGraphics g, int mouseX, int mouseY) {
@@ -395,7 +403,7 @@ public class ConfigScreen extends Screen {
     }
 
     private void renderList(GuiGraphics g, int mouseX, int mouseY) {
-        g.fill(listLeft - 2, listTop, listRight, listBottom, Theme.PANEL);
+        g.fill(listLeft, listTop, listRight, listBottom, Theme.PANEL);
         g.enableScissor(listLeft, listTop, listRight, listBottom);
         int hovered = rowAt(mouseX, mouseY);
         int y = listTop - (int) scroll;
@@ -418,7 +426,7 @@ public class ConfigScreen extends Screen {
         int visible = listBottom - listTop;
         int total = contentHeight();
         if (total > visible) {
-            int barX = listRight - 5;
+            int barX = listRight - LIST_PAD - 2;
             int barH = Math.max(16, visible * visible / total);
             int barY = listTop + (int) ((visible - barH) * (scroll / (total - visible)));
             g.fill(barX, listTop, barX + 3, listBottom, Theme.TRACK);
@@ -428,6 +436,11 @@ public class ConfigScreen extends Screen {
 
     private void renderPreviewPanel(GuiGraphics g) {
         g.fill(previewLeft, listTop, previewLeft + PREVIEW_PANEL_WIDTH, listBottom, Theme.PANEL);
+        if (selectedPlayer != null && workingConfig.getPlayerConfig(selectedPlayer) == null) selectedPlayer = null;
+        if (category == Category.PLAYERS && selectedPlayer != null) {
+            renderPlayerPreview(g, selectedPlayer);
+            return;
+        }
         g.drawCenteredString(this.font, Component.translatable("bplb.config.preview"), previewLeft + PREVIEW_PANEL_WIDTH / 2, listTop + 6, Theme.TEXT_DIM);
 
         int centerX = previewLeft + PREVIEW_PANEL_WIDTH / 2;
@@ -442,23 +455,61 @@ public class ConfigScreen extends Screen {
         renderDeathMarkerPreview(g, centerX, top + PREVIEW_SIZE * 3 + padding * 2 + PREVIEW_SIZE / 2);
     }
 
+    /** One player as the HUD will draw them: arrow, name plate, icon with head, arrow. */
+    private void renderPlayerPreview(GuiGraphics g, String name) {
+        Config.PlayerAppearance pc = workingConfig.getPlayerConfig(name);
+        int centerX = previewLeft + PREVIEW_PANEL_WIDTH / 2;
+        String title = this.font.plainSubstrByWidth(name, PREVIEW_PANEL_WIDTH - 8);
+        g.drawCenteredString(this.font, title, centerX, listTop + 6, Theme.TEXT);
+
+        int color = pc.color != null ? pc.color : selectedUuid != null ? generateColorFromUUID(selectedUuid) : 0xFF808080;
+        String dot = pc.dotType != null ? pc.dotType : workingConfig.getDotType();
+        String borderStyle = pc.iconBorderStyle != null ? pc.iconBorderStyle : workingConfig.getIconBorderStyle();
+        String nameBorder = pc.iconBorderStyle != null ? pc.iconBorderStyle : workingConfig.getNameBorderStyle();
+        String arrow = pc.arrowType != null ? pc.arrowType : workingConfig.getArrowType();
+
+        int padding = workingConfig.getVerticalPadding() * 3;
+        int plateHeight = 16;
+        int available = listBottom - listTop - 24;
+        int blockHeight = PREVIEW_SIZE * 3 + plateHeight + padding * 2;
+        int top = listTop + 20 + Math.max(0, (available - blockHeight) / 2);
+
+        renderArrowPreview(g, centerX, top + PREVIEW_SIZE / 2, true, arrow);
+        int plateY = top + PREVIEW_SIZE + padding / 2;
+        float scale = Math.min(workingConfig.getNameplateScale(), (PREVIEW_PANEL_WIDTH - 8f) / (this.font.width(name) + 4));
+        RenderAddons.renderNameplate(g, name, nameBorder, color, centerX - (this.font.width(name) * scale + 4) / 2f, plateY, 1.0f, scale);
+        int iconCenterY = top + PREVIEW_SIZE + plateHeight + padding + PREVIEW_SIZE / 2;
+        renderIconPreview(g, centerX, iconCenterY, dot, borderStyle, color, workingConfig.isAlwaysShowPlayerHeads(), name);
+        renderArrowPreview(g, centerX, top + PREVIEW_SIZE * 2 + plateHeight + padding * 2 + PREVIEW_SIZE / 2, false, arrow);
+    }
+
     private void renderIconPreview(GuiGraphics g, int centerX, int centerY) {
+        renderIconPreview(g, centerX, centerY, workingConfig.getDotType(), workingConfig.getIconBorderStyle(), 0xFFFFFFFF, false, null);
+    }
+
+    private void renderIconPreview(GuiGraphics g, int centerX, int centerY, String dotId, String borderStyle, int color, boolean showHead, String playerName) {
         RenderUtils.withMatrixPush(g, centerX - PREVIEW_SIZE / 2f, centerY - PREVIEW_SIZE / 2f, () -> {
-            int textureIndex = workingConfig.getIconSize() == 4 ? 0 : 4 - workingConfig.getIconSize();
-            String dotId = workingConfig.getDotType();
-            int color = 0xFFFFFFFF;
+            int textureIndex = showHead || workingConfig.getIconSize() == 4 ? 0 : 4 - workingConfig.getIconSize();
             ResourceLocation dot = TextureManager.getPlayerDotTexture(dotId, textureIndex);
-            ResourceLocation outline = TextureManager.getPlayerDotOutlineTexture(dotId, workingConfig.getIconBorderStyle(), workingConfig.getIconBorderType(), textureIndex);
+            ResourceLocation outline = TextureManager.getPlayerDotOutlineTexture(dotId, borderStyle, workingConfig.getIconBorderType(), textureIndex);
             int borderColor = workingConfig.isInheritBorderColor() ? ColorUtils.darkerColoring(color) : Constants.BLACK_COLOR;
             RenderUtils.renderTintedTexture(g, outline, 0, 0, PREVIEW_SIZE, PREVIEW_SIZE, borderColor, 1.0f);
             RenderUtils.renderTintedTexture(g, dot, 0, 0, PREVIEW_SIZE, PREVIEW_SIZE, color, 1.0f);
+            if (showHead && playerName != null) {
+                int inset = PREVIEW_SIZE / 8;
+                RenderAddons.renderPlayerFace(g, playerName, selectedUuid, inset, inset, PREVIEW_SIZE - inset * 2, 1.0f);
+            }
         });
     }
 
     private void renderArrowPreview(GuiGraphics g, int centerX, int centerY, boolean up) {
+        renderArrowPreview(g, centerX, centerY, up, workingConfig.getArrowType());
+    }
+
+    private void renderArrowPreview(GuiGraphics g, int centerX, int centerY, boolean up, String arrowType) {
         RenderUtils.withMatrixPush(g, centerX, centerY, () -> {
             if (previewArrowAnimator == null) previewArrowAnimator = new TextureAnimator(10, 4);
-            ResourceLocation texture = TextureManager.getArrowTexture(workingConfig.getArrowType());
+            ResourceLocation texture = TextureManager.getArrowTexture(arrowType);
             int frame = previewArrowAnimator.getCurrentFrame();
             float u = up ? 0 : Constants.ICON_BASE_SIZE;
             float v = frame * Constants.ICON_BASE_SIZE;
@@ -479,6 +530,7 @@ public class ConfigScreen extends Screen {
             Category[] all = Category.values();
             if (index >= 0 && index < all.length) {
                 category = all[index];
+                selectedPlayer = null;
                 searchBox.setValue("");
                 searchQuery = "";
                 scroll = 0;
@@ -486,7 +538,7 @@ public class ConfigScreen extends Screen {
                 return true;
             }
         }
-        if (button == 0 && showScrollbar() && mouseX >= listRight - 7 && mouseX < listRight && mouseY >= listTop && mouseY < listBottom) {
+        if (button == 0 && showScrollbar() && mouseX >= listRight - LIST_PAD - SCROLLBAR_LANE && mouseX < listRight && mouseY >= listTop && mouseY < listBottom) {
             draggingScrollbar = true;
             dragScrollbar(mouseY);
             return true;
@@ -495,11 +547,25 @@ public class ConfigScreen extends Screen {
         for (int i = 0; i < rows.size(); i++) {
             if (i != hit) rows.get(i).blur();
         }
+        if (hit >= 0 && category == Category.PLAYERS && button == 0) selectPlayerOf(hit);
         if (hit >= 0 && rows.get(hit).mouseClicked(mouseX, mouseY, button, rowX(), rowTop(hit), rowWidth())) {
             this.setFocused(null);
             return true;
         }
         return false;
+    }
+
+    /** The player whose block of rows contains row {@code index} becomes the one shown in the preview. */
+    private void selectPlayerOf(int index) {
+        for (int i = index; i >= 0; i--) {
+            if (rows.get(i) instanceof Rows.PlayerHeader header) {
+                if (!header.name().equals(selectedPlayer)) {
+                    selectedPlayer = header.name();
+                    selectedUuid = getUuidFromCache(selectedPlayer);
+                }
+                return;
+            }
+        }
     }
 
     private boolean showScrollbar() {

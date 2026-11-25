@@ -9,6 +9,7 @@ import net.bichal.bplb.util.Constants;
 import net.bichal.bplb.platform.Platform;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
@@ -111,6 +112,37 @@ public class RenderAddons {
             int textColor = Constants.WHITE_COLOR | ((int) (alpha * 255) << 24);
             context.drawString(client.font, text, -textWidth / 2, -client.font.lineHeight / 2, textColor, true);
         });
+    }
+
+    /** The skin of a player the game currently knows (by name, then by UUID), Steve otherwise. */
+    public static ResourceLocation skinFor(@Nullable String name, @Nullable UUID uuid) {
+        Minecraft client = Minecraft.getInstance();
+        try {
+            var connection = client.getConnection();
+            if (connection != null) {
+                PlayerInfo info = name != null ? connection.getPlayerInfo(name) : null;
+                if (info == null && uuid != null) info = connection.getPlayerInfo(uuid);
+                if (info != null) return skinTexture(info);
+            }
+        } catch (Exception e) {
+            Constants.LOGGER.debug("Error loading skin texture", e);
+        }
+        return Constants.STEVE_SKIN_TEXTURE;
+    }
+
+    /** Draws a player's face (head and hat layer) at the given size. */
+    public static void renderPlayerFace(GuiGraphics context, @Nullable String name, @Nullable UUID uuid, int x, int y, int size, float alpha) {
+        ResourceLocation skin = skinFor(name, uuid);
+        RenderUtils.renderTexture(context, skin, x, y, size, size, 8, 8, 8, 8, 64, 64, 0xFFFFFF, alpha);
+        RenderUtils.renderTexture(context, skin, x, y, size, size, 40, 8, 8, 8, 64, 64, 0xFFFFFF, alpha);
+    }
+
+    private static ResourceLocation skinTexture(PlayerInfo info) {
+        //? if >=1.21.9 {
+        /*return info.getSkin().body().texturePath();
+        *///?} else {
+        return info.getSkin().texture();
+        //?}
     }
 
     private static ResourceLocation skinTexture(AbstractClientPlayer player) {
