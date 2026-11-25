@@ -26,9 +26,12 @@ public final class WaypointSync {
     private WaypointSync() {
     }
 
+    /** Read once: {@link #enabled()} is called for every player pair on every server tick. */
+    private static final boolean ENABLED = !"false".equalsIgnoreCase(System.getProperty("bplb.optimizeWaypoints"));
+
     /** Property that switches the optimisation off: {@code -Dbplb.optimizeWaypoints=false}. */
     public static boolean enabled() {
-        return !"false".equalsIgnoreCase(System.getProperty("bplb.optimizeWaypoints"));
+        return ENABLED;
     }
 
     /** Access to the manager's state; the game classes sit behind it so the algorithm can be tested alone. */

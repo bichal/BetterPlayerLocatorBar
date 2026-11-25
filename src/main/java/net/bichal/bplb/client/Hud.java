@@ -181,8 +181,8 @@ public class Hud {
 
         List<RenderEntry> allEntries = new ArrayList<>();
         for (PlayerPosition pos : positionsToRenderCache) {
-            final Player targetPlayer = client.level.getPlayerByUUID(pos.uuid());
             //? if <1.21.6 {
+            final Player targetPlayer = client.level.getPlayerByUUID(pos.uuid());
             if (targetPlayer != null && shouldHideTarget(targetPlayer)) continue;
             //?}
             double distance = DistanceUtils.calculateDistance(client.player.getX(), client.player.getY(), client.player.getZ(), pos.x, pos.y, pos.z);
