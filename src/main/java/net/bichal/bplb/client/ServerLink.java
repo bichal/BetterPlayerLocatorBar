@@ -3,9 +3,8 @@ package net.bichal.bplb.client;
 /**
  * Whether the server we are connected to runs the mod.
  * <ul>
- *   <li>Remote mode: the server sent its handshake. Positions of every player come from the server,
- *       however far away they are, for as long as the connection lasts. Silence only means nobody
- *       else is around (the server sends nothing while a player is alone); it never ends remote mode.</li>
+ *   <li>Remote mode: the server sent its handshake. Positions of visible players within range come from
+ *       the server for as long as the connection lasts. An idle server can stay silent indefinitely.</li>
  *   <li>Local mode: no handshake. Only the players the client itself can see are shown.</li>
  * </ul>
  */

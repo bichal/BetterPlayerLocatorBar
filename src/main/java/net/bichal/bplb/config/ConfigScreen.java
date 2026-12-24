@@ -477,7 +477,7 @@ public class ConfigScreen extends Screen {
         renderArrowPreview(g, centerX, top + PREVIEW_SIZE / 2, true, arrow);
         int plateY = top + PREVIEW_SIZE + padding / 2;
         float scale = Math.min(workingConfig.getNameplateScale(), (PREVIEW_PANEL_WIDTH - 8f) / (this.font.width(name) + 4));
-        RenderAddons.renderNameplate(g, name, nameBorder, color, centerX - (this.font.width(name) * scale + 4) / 2f, plateY, 1.0f, scale);
+        RenderAddons.renderNameplate(g, name, nameBorder, color, centerX, plateY, 1.0f, scale);
         int iconCenterY = top + PREVIEW_SIZE + plateHeight + padding + PREVIEW_SIZE / 2;
         renderIconPreview(g, centerX, iconCenterY, dot, borderStyle, color, workingConfig.isAlwaysShowPlayerHeads(), name);
         renderArrowPreview(g, centerX, top + PREVIEW_SIZE * 2 + plateHeight + padding * 2 + PREVIEW_SIZE / 2, false, arrow);
@@ -491,7 +491,9 @@ public class ConfigScreen extends Screen {
         RenderUtils.withMatrixPush(g, centerX - PREVIEW_SIZE / 2f, centerY - PREVIEW_SIZE / 2f, () -> {
             int textureIndex = showHead || workingConfig.getIconSize() == 4 ? 0 : 4 - workingConfig.getIconSize();
             ResourceLocation dot = TextureManager.getPlayerDotTexture(dotId, textureIndex);
-            ResourceLocation outline = TextureManager.getPlayerDotOutlineTexture(dotId, borderStyle, workingConfig.getIconBorderType(), textureIndex);
+            Config.PlayerAppearance appearance = playerName == null ? null : workingConfig.getPlayerConfig(playerName);
+            String borderType = appearance != null && appearance.iconBorderType != null ? appearance.iconBorderType : workingConfig.getIconBorderType();
+            ResourceLocation outline = TextureManager.getPlayerDotOutlineTexture(dotId, borderStyle, borderType, textureIndex);
             int borderColor = workingConfig.isInheritBorderColor() ? ColorUtils.darkerColoring(color) : Constants.BLACK_COLOR;
             RenderUtils.renderTintedTexture(g, outline, 0, 0, PREVIEW_SIZE, PREVIEW_SIZE, borderColor, 1.0f);
             RenderUtils.renderTintedTexture(g, dot, 0, 0, PREVIEW_SIZE, PREVIEW_SIZE, color, 1.0f);

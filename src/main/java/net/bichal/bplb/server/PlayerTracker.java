@@ -1,97 +1,93 @@
 package net.bichal.bplb.server;
 
-import net.minecraft.server.level.ServerPlayer;
-import org.jetbrains.annotations.Nullable;
+import net.bichal.bplb.network.PositionUpdatePayload;
+import net.bichal.bplb.network.PositionUpdatePayload.PlayerInfo;
+import net.bichal.bplb.network.PositionUpdatePayload.PositionData;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
-public class PlayerTracker {
-    private final Map<UUID, PlayerInfo> playerInfoCache = new ConcurrentHashMap<>();
-    private final Map<UUID, PlayerPosition> currentPositions = new ConcurrentHashMap<>();
-    private final Map<UUID, PlayerPosition> movedPlayers = new ConcurrentHashMap<>();
+/** Server thread only. Each receiver remembers exactly what its client has been told. */
+final class PlayerTracker {
+    record Sample(UUID id, String name, Object dimension, double x, double y, double z, boolean hidden) {}
 
-    private final double positionThresholdSq;
+    private final Map<UUID, Sample> previous = new HashMap<>();
+    private final Map<UUID, Map<UUID, PositionData>> sent = new HashMap<>();
+    private final Map<UUID, Sample> changed = new HashMap<>();
+    private final List<UUID> removed = new ArrayList<>();
+    private List<Sample> players = List.of();
 
-    public PlayerTracker() {
-        ServerConfig config = ServerConfig.getInstance();
-        this.positionThresholdSq = Math.pow(config.positionChangeThreshold(), 2);
+    void resetViewer(UUID id) {
+        sent.remove(id);
     }
 
-    public void updatePlayer(ServerPlayer player) {
-        if (player == null) return;
-        UUID uuid = player.getUUID();
-        PlayerPosition newPos = new PlayerPosition(player.getX(), player.getY(), player.getZ());
-
-        PlayerPosition oldPos = currentPositions.put(uuid, newPos);
-        if (newPos.hasSignificantChange(oldPos, positionThresholdSq)) {
-            movedPlayers.put(uuid, newPos);
+    /** Stationary receivers only need to revisit targets that changed since the last pass. */
+    void begin(List<Sample> samples) {
+        players = samples;
+        changed.clear();
+        removed.clear();
+        for (Sample sample : samples) {
+            if (!sample.equals(previous.put(sample.id, sample))) changed.put(sample.id, sample);
         }
-
-        playerInfoCache.computeIfAbsent(uuid, k -> new PlayerInfo(k, player.getName().getString()));
-    }
-
-    public void removePlayer(@Nullable UUID uuid) {
-        if (uuid == null) return;
-        playerInfoCache.remove(uuid);
-        currentPositions.remove(uuid);
-        movedPlayers.remove(uuid);
-    }
-
-    public Map<UUID, PlayerPosition> getAndClearMovedPlayers() {
-        if (movedPlayers.isEmpty()) {
-            return Map.of();
-        }
-        Map<UUID, PlayerPosition> moved = new ConcurrentHashMap<>(movedPlayers);
-        movedPlayers.clear();
-        return moved;
-    }
-
-    @Nullable
-    public PlayerInfo getPlayerInfo(@Nullable UUID uuid) {
-        if (uuid == null) return null;
-        return playerInfoCache.get(uuid);
-    }
-
-    @SuppressWarnings("unused") // Future implementation
-    public void cleanup() {
-        long cutoff = System.currentTimeMillis() - (ServerConfig.getInstance().cleanupIntervalTicks() * 50L);
-        currentPositions.entrySet().removeIf(entry -> entry.getValue() == null || entry.getValue().timestamp < cutoff);
-        playerInfoCache.entrySet().removeIf(entry -> entry.getValue() == null || entry.getValue().firstSeen < cutoff);
-        movedPlayers.entrySet().removeIf(entry -> entry.getValue() == null || entry.getValue().timestamp < cutoff);
-    }
-
-    public static class PlayerInfo {
-        @SuppressWarnings("unused")
-        public final UUID uuid;
-        public final String name;
-        public final long firstSeen;
-
-        public PlayerInfo(UUID uuid, String name) {
-            this.uuid = uuid;
-            this.name = name != null ? name : "Unknown";
-            this.firstSeen = System.currentTimeMillis();
+        if (previous.size() != samples.size()) {
+            for (Sample sample : samples) previous.remove(sample.id);
+            removed.addAll(previous.keySet());
+            for (UUID id : removed) sent.remove(id);
+            previous.clear();
+            for (Sample sample : samples) previous.put(sample.id, sample);
         }
     }
 
-    public static class PlayerPosition {
-        public final double x, y, z;
-        public final long timestamp;
-
-        public PlayerPosition(double x, double y, double z) {
-            this.x = x;
-            this.y = y;
-            this.z = z;
-            this.timestamp = System.currentTimeMillis();
+    PositionUpdatePayload update(Sample viewer, double radiusSq, double thresholdSq) {
+        Map<UUID, PositionData> known = sent.get(viewer.id);
+        boolean full = known == null || changed.containsKey(viewer.id);
+        if (!full && changed.isEmpty() && removed.isEmpty()) return null;
+        if (known == null) {
+            known = new HashMap<>();
+            sent.put(viewer.id, known);
         }
 
-        public boolean hasSignificantChange(@Nullable PlayerPosition other, double thresholdSq) {
-            if (other == null) return true;
-            double dx = x - other.x;
-            double dy = y - other.y;
-            double dz = z - other.z;
-            return (dx * dx + dy * dy + dz * dz) > thresholdSq;
+        List<PlayerInfo> names = null;
+        List<PositionData> positions = null;
+        List<UUID> gone = null;
+        for (UUID id : removed) {
+            if (known.remove(id) != null) {
+                if (gone == null) gone = new ArrayList<>();
+                gone.add(id);
+            }
         }
+        for (Sample target : full ? players : changed.values()) {
+            if (target.id.equals(viewer.id)) continue;
+            double distanceSq = squared(viewer.x - target.x, viewer.y - target.y, viewer.z - target.z);
+            if (target.hidden || !target.dimension.equals(viewer.dimension) || distanceSq > radiusSq) {
+                if (known.remove(target.id) != null) {
+                    if (gone == null) gone = new ArrayList<>();
+                    gone.add(target.id);
+                }
+                continue;
+            }
+            PositionData last = known.get(target.id);
+            if (last == null) {
+                if (names == null) names = new ArrayList<>();
+                names.add(new PlayerInfo(target.id, target.name));
+            } else if (squared(last.x() - target.x, last.y() - target.y, last.z() - target.z) <= thresholdSq
+                    && !PositionUpdatePayload.needsMorePrecision(last.distance(), distanceSq)) {
+                continue;
+            }
+            PositionData position = new PositionData(target.id, target.x, target.y, target.z, Math.sqrt(distanceSq));
+            known.put(target.id, position);
+            if (positions == null) positions = new ArrayList<>();
+            positions.add(position);
+        }
+        if (positions == null && gone == null) return null;
+        return new PositionUpdatePayload(names == null ? List.of() : names,
+                positions == null ? List.of() : positions, gone == null ? List.of() : gone);
+    }
+
+    private static double squared(double x, double y, double z) {
+        return x * x + y * y + z * z;
     }
 }

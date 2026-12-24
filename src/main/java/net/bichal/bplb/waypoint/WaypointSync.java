@@ -87,9 +87,6 @@ public final class WaypointSync {
             C connection = made.get();
             ops.put(player, transmitter, connection);
             ops.connect(connection);
-        } else {
-            C old = ops.remove(player, transmitter);
-            if (old != null) ops.disconnect(old);
         }
     }
 

@@ -8,7 +8,6 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.waypoints.TrackedWaypoint;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -21,14 +20,13 @@ import java.util.UUID;
 final class WaypointSource {
     private WaypointSource() {}
 
-    static List<Hud.PlayerPosition> collect(Minecraft client) {
+    static void collect(Minecraft client, List<Hud.PlayerPosition> out) {
         var connection = client.getConnection();
         Entity viewer = client.getCameraEntity();
-        if (connection == null || viewer == null || client.player == null) return List.of();
+        if (connection == null || viewer == null || client.player == null) return;
 
         Level level = viewer.level();
         Camera camera = GuiCompat.camera(client);
-        List<Hud.PlayerPosition> out = new ArrayList<>();
 
         connection.getWaypointManager().forEachWaypoint(viewer, waypoint -> {
             UUID id = waypoint.id().left().orElse(null);
@@ -36,7 +34,7 @@ final class WaypointSource {
 
             double yawOffset = yawOffset(client, waypoint, level, camera);
             double distance = Math.sqrt(waypoint.distanceSquared(viewer));
-            if (Double.isNaN(yawOffset) || Double.isNaN(distance)) return;
+            if (!Double.isFinite(yawOffset) || !Double.isFinite(distance)) return;
 
             double[] xz = alongYaw(viewer.getX(), viewer.getZ(), viewer.getYRot(), yawOffset, distance);
             double x = xz[0];
@@ -49,7 +47,6 @@ final class WaypointSource {
             };
             out.add(new Hud.PlayerPosition(id, nameOf(client, level, id), x, y, z));
         });
-        return out;
     }
 
     /**

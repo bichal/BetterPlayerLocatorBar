@@ -36,6 +36,7 @@ public class Client {
     }
 
     public static void onResourcesReloaded(ResourceManager manager) {
+        AssetScanner.clearDimensions();
         availableDots = AssetScanner.getPlayerDots(manager);
         availableArrows = AssetScanner.getArrowTypes(manager);
         availableIconBorders = AssetScanner.getIconBorderStyles(manager);
@@ -62,10 +63,11 @@ public class Client {
     }
 
     public static void onJoin(Minecraft client) {
-        Hud.onJoin();
+        Hud.reset();
     }
 
     public static void onDisconnect() {
+        Hud.reset();
         LINK.reset();
     }
 

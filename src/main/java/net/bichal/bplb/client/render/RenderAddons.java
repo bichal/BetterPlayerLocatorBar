@@ -10,7 +10,6 @@ import net.bichal.bplb.platform.Platform;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.PlayerInfo;
-import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
@@ -20,10 +19,9 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
-import static net.bichal.bplb.util.ColorUtils.generateColorFromUUID;
-
 public class RenderAddons {
-    private static final Map<String, TextureAnimator> textureAnimators = new HashMap<>();
+    private static final Map<String, TextureAnimator> upArrows = new HashMap<>();
+    private static final Map<String, TextureAnimator> downArrows = new HashMap<>();
 
     private static void renderIcon(GuiGraphics context, float x, float y, int size, float alpha, String dotId, String borderStyle, String borderType, int color, int textureIndex, Config config) {
         ResourceLocation dotTexture = TextureManager.getPlayerDotTexture(dotId, textureIndex);
@@ -33,35 +31,22 @@ public class RenderAddons {
         RenderUtils.renderTintedTexture(context, dotTexture, x, y, size, size, color, alpha);
     }
 
-    public static void renderPlayerIcon(GuiGraphics context, String playerName, UUID playerUuid, double distance, float x, float y, int size, boolean showHead, Config config, float alpha) {
-        Config.PlayerAppearance appearance = config.getPlayerConfig(playerName);
-        int textureIndex = getAdjustedTextureIndex(distance, config);
+    public static void renderPlayerIcon(GuiGraphics context, Config.PlayerAppearance appearance, int color, UUID playerUuid, double distance, float x, float y, int size, boolean showHead, Config config, float alpha) {
+        int textureIndex = showHead ? 0 : getAdjustedTextureIndex(distance, config);
         String dotId = appearance != null && appearance.dotType != null ? appearance.dotType : config.getDotType();
         String borderStyle = appearance != null && appearance.iconBorderStyle != null ? appearance.iconBorderStyle : config.getIconBorderStyle();
-        int color = appearance != null && appearance.color != null ? appearance.color : generateColorFromUUID(playerUuid);
-        renderIcon(context, x, y, size, alpha, dotId, borderStyle, config.getIconBorderType(), color, showHead ? 0 : textureIndex, config);
-        String textureOverride = appearance != null ? appearance.textureHeadOverride : null;
-        renderPlayerHeadOverlay(context, playerUuid, x, y, size, textureOverride, showHead ? 1 * alpha : 0);
-    }
-
-    private static void renderPlayerHeadOverlay(GuiGraphics context, UUID playerUuid, float x, float y, int size, String textureOverride, float alpha) {
-        Minecraft client = Minecraft.getInstance();
-        if (alpha <= 0.01f) return;
-        if (client.level == null || playerUuid == null) return;
-        ResourceLocation skin = Constants.STEVE_SKIN_TEXTURE;
-        try {
-            if (textureOverride != null && !textureOverride.isEmpty()) {
-                UUID overrideUuid = getUuidFromCache(textureOverride);
-                if (overrideUuid != null) {
-                    AbstractClientPlayer overridePlayer = (AbstractClientPlayer) client.level.getPlayerByUUID(overrideUuid);
-                    if (overridePlayer != null && overridePlayer.getSkin() != null) skin = skinTexture(overridePlayer);
-                }
-            } else {
-                AbstractClientPlayer player = (AbstractClientPlayer) client.level.getPlayerByUUID(playerUuid);
-                if (player != null && player.getSkin() != null) skin = skinTexture(player);
-            }
-        } catch (Exception e) {
-            Constants.LOGGER.debug("Error loading skin texture", e);
+        String borderType = appearance != null && appearance.iconBorderType != null ? appearance.iconBorderType : config.getIconBorderType();
+        renderIcon(context, x, y, size, alpha, dotId, borderStyle, borderType, color, textureIndex, config);
+        if (!showHead) return;
+        // The player list also knows skins outside render distance. Never read usercache.json on a frame.
+        String override = appearance == null ? null : appearance.textureHeadOverride;
+        ResourceLocation skin;
+        if (override == null || override.isEmpty()) {
+            skin = skinFor(null, playerUuid);
+        } else if (override.length() == 36) {
+            skin = skinFor(null, parseUuid(override));
+        } else {
+            skin = skinFor(override, null);
         }
         int padding = 2;
         int texSize = Math.max(1, size - padding * 2);
@@ -81,7 +66,7 @@ public class RenderAddons {
     public static void renderArrow(GuiGraphics context, String arrowType, boolean isUp, float x, float y, int size, float alpha) {
         if (alpha <= 0.01f) return;
 
-        TextureAnimator animator = textureAnimators.computeIfAbsent(arrowType + "_" + isUp, k -> new TextureAnimator(10, 4));
+        TextureAnimator animator = (isUp ? upArrows : downArrows).computeIfAbsent(arrowType, k -> new TextureAnimator(10, 4));
         ResourceLocation arrowTexture = TextureManager.getArrowTexture(arrowType);
         int frame = animator.getCurrentFrame();
         float u = isUp ? 0 : Constants.ICON_BASE_SIZE;
@@ -97,10 +82,11 @@ public class RenderAddons {
         /*RenderUtils.renderTexture(context, arrowTexture, (int) x, (int) y, size, size, u, v, Constants.ICON_BASE_SIZE, Constants.ICON_BASE_SIZE, Constants.ICON_BASE_SIZE * 2, Constants.ICON_BASE_SIZE * 2, 0xFFFFFF, alpha);
         *///?}
     }
-    public static void renderNameplate(GuiGraphics context, String text, String borderStyle, int color, float x, float y, float alpha, float scale) {
+    public static void renderNameplate(GuiGraphics context, String text, String borderStyle, int color, float centerX, float y, float alpha, float scale) {
         if (alpha <= 0.01f) return;
         Minecraft client = Minecraft.getInstance();
         int textWidth = client.font.width(text);
+        float x = centerX - (textWidth * scale + 4) / 2f;
         int boxWidth = (int) (textWidth * scale) + 4;
         int boxHeight = (int) (12 * scale);
         ResourceLocation nameplateTexture = TextureManager.getNameplateTexture(borderStyle);
@@ -145,12 +131,12 @@ public class RenderAddons {
         //?}
     }
 
-    private static ResourceLocation skinTexture(AbstractClientPlayer player) {
-        //? if >=1.21.9 {
-        /*return player.getSkin().body().texturePath();
-        *///?} else {
-        return player.getSkin().texture();
-        //?}
+    private static UUID parseUuid(String value) {
+        try {
+            return UUID.fromString(value);
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
     }
 
     private static int getAdjustedTextureIndex(double distance, Config config) {
@@ -163,10 +149,8 @@ public class RenderAddons {
     @Nullable
     public static UUID getUuidFromCache(String nameOrUuid) {
         if (nameOrUuid == null || nameOrUuid.isEmpty()) return null;
-        try {
-            return UUID.fromString(nameOrUuid);
-        } catch (IllegalArgumentException ignored) {
-        }
+        UUID parsed = parseUuid(nameOrUuid);
+        if (parsed != null) return parsed;
         UUID directUuid = getUuid(nameOrUuid);
         if (directUuid != null) return directUuid;
         try {

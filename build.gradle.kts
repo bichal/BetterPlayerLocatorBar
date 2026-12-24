@@ -1,4 +1,5 @@
 import net.bichal.gradle.BichalModExtension
+import net.bichal.gradle.gameRuns
 import dev.kikugie.stonecutter.build.StonecutterBuildExtension
 import net.fabricmc.loom.api.LoomGradleExtensionAPI
 
@@ -11,21 +12,7 @@ plugins {
 }
 
 val modProps = extensions.getByType(BichalModExtension::class.java).props
-val stonecutter = extensions.getByType(StonecutterBuildExtension::class.java)
-val mcParsed = stonecutter.current.parsed
-
-// 1.21.6 added the vanilla locator bar (waypoints): from there the mod customises it
-// instead of tracking players itself, with no server code or network.
-val waypoints = mcParsed >= "1.21.6"
-val unobfuscated = mcParsed >= "26.1"
-
-repositories {
-    maven("https://maven.terraformersmc.com/releases/") { name = "TerraformersMC" }
-}
-
-tasks.withType<JavaCompile>().configureEach {
-    options.encoding = "UTF-8"
-}
+val waypoints = extensions.getByType(StonecutterBuildExtension::class.java).current.parsed >= "1.21.6"
 
 // Loader specific code lives in net.bichal.bplb.platform.<loader>; the other loader's package
 // never reaches the compiler. The legacy (own bar) and waypoint modes have their own classes.
@@ -43,7 +30,7 @@ sourceSets.main {
 }
 
 sourceSets.test {
-    if (waypoints) java.exclude("**/network/**")
+    if (waypoints) java.exclude("**/network/**", "**/server/**")
     else java.exclude("**/WaypointSourceTest.java")
 }
 
@@ -69,41 +56,32 @@ val quickplay: String? = providers.gradleProperty("bplb.quickplay").orNull
 val addMods: String? = providers.gradleProperty("bplb.addMods").orNull
 
 if (modProps.isFabric) {
-    val modMenu = modProps.req(project, "mod_menu")
-    // Unobfuscated versions use the plain Gradle configurations.
-    val compileOnly = if (unobfuscated) "compileOnly" else "modCompileOnly"
-    val localRuntime = if (unobfuscated) "runtimeOnly" else "modLocalRuntime"
+    // bichal.mod supplies the optional API. Keep the menu available in dev clients.
     dependencies {
-        add(compileOnly, "com.terraformersmc:modmenu:$modMenu")
-        add(localRuntime, "com.terraformersmc:modmenu:$modMenu")
+        add(if (modProps.obfuscated) "modLocalRuntime" else "runtimeOnly",
+            "com.terraformersmc:modmenu:${modProps.req(project, "modmenu_version")}") { isTransitive = false }
     }
 
     val loom = extensions.getByType(LoomGradleExtensionAPI::class.java)
     afterEvaluate {
         loom.runs.named("client") {
-            vmArg("-Dbplb.debug=true")
-            addMods?.let { vmArg("-Dfabric.addMods=$it") }
-            quickplay?.let { programArgs("--quickPlayMultiplayer", it) }
+            jvmArguments.add("-Dbplb.debug=true")
+            addMods?.let { jvmArguments.add("-Dfabric.addMods=$it") }
+            quickplay?.let { programArguments.addAll("--quickPlayMultiplayer", it) }
         }
         loom.runs.named("server") {
-            runDir("run-server")
-            addMods?.let { vmArg("-Dfabric.addMods=$it") }
+            runDirectory.set(layout.projectDirectory.dir("run-server"))
+            addMods?.let { jvmArguments.add("-Dfabric.addMods=$it") }
         }
     }
 } else {
-    val runDir = rootProject.file("versions/${modProps.currentVersion}/run")
     extensions.configure<net.neoforged.moddevgradle.dsl.NeoForgeExtension>("neoForge") {
-        runs {
-            register("client") {
-                client()
-                gameDirectory = runDir
-                quickplay?.let { programArguments.addAll("--quickPlayMultiplayer", it) }
-            }
-            register("server") {
-                server()
-                gameDirectory = rootProject.file("versions/${modProps.currentVersion}/run-server")
-                programArgument("--nogui")
-            }
+        gameRuns(project)
+        runs.named("client") {
+            quickplay?.let { programArguments.addAll("--quickPlayMultiplayer", it) }
+        }
+        runs.named("server") {
+            gameDirectory = rootProject.file("versions/${modProps.currentVersion}/run-server")
         }
         unitTest {
             enable()

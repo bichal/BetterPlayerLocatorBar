@@ -1,25 +1,19 @@
-# docs
+# Release checklist
 
-| Path | Published to | When |
-|---|---|---|
-| `../README.md` | GitHub, and the Modrinth and CurseForge descriptions (minus `<!-- publish:off -->` blocks) | Modrinth: on each `v*` tag (README pushes only render it). CurseForge: paste the `descriptions` artifact (no API exists) |
-| `changelogs/<version>.md` | Changelog of that version on Modrinth, CurseForge and the GitHub release | On the `v<version>` tag (CI fails if the file is missing) |
-| `media/` | Images used by the README (made absolute for Modrinth/CurseForge) | With the README |
+The project uses the sibling [BichalBuildLogic](https://github.com/bichal/BichalBuildLogic) checkout. Use `bichal.cmd` and `gradlew.bat` on Windows.
 
-Publishing is done by `panzer-build-logic/publishing` (see its README): the same tool and workflows for every mod.
+1. Update `[mod]` in `mod.stonecutter.properties.toml`. Its `description` is the short summary for the game and project listings. Keep the version, release notes and README links in sync.
+2. Run `../BichalBuildLogic/bichal check .`. If shared files changed, run `../BichalBuildLogic/bichal sync .` and review the diff.
+3. Build, test and inspect the release with the commands below. Each loader needs a binary and a sources JAR for each supported build.
+4. Review `build/release-preview/preview.html` and the compatibility results before tagging. A stable version tag triggers the shared release workflow for GitHub, Modrinth and CurseForge.
+5. The description workflow updates the Modrinth body. Copy the rendered CurseForge HTML into its description editor and the short summary into both project listings. The publisher leaves the short fields unchanged.
 
-## Releasing a new version
+```bash
+./gradlew build buildAndCollect
+../BichalBuildLogic/bichal ci verify-jars --mod . --strict
+../BichalBuildLogic/bichal publish check --mod .
+../BichalBuildLogic/bichal publish preview --mod . --out build/release-preview
+../BichalBuildLogic/bichal compat plan --mod .
+```
 
-1. Copy the latest `changelogs/<version>.md` to `changelogs/<new version>.md` and rewrite it, keeping the
-   same structure: a summary paragraph, `---`, `## Key Features & Changes` with `* **Name**: description` bullets.
-2. Set `version` under `[mod]` in `mod.stonecutter.properties.toml` to the new version.
-3. Check the dry run of the last push (`release-preview` artifact): pages, files and tags as they will be published.
-4. Commit and push, then tag: `../panzer-build-logic/panzer release bplb --push` (checks the changelog and that
-   the shared files are in sync, then pushes `v<new version>`), or `git tag v<new version> && git push origin v<new version>`.
-   The Mods workflow of panzer-build-logic (*action: release*) does the same from GitHub.
-
-## Previewing without publishing
-
-- Every push: the **release-preview** artifact of the "CI" run (open `preview.html`).
-- Locally: `../panzer-build-logic/panzer publish preview --mod . --out /tmp/preview` (after `./gradlew buildAndCollect`).
-- On demand: *Actions → CI → Run workflow* (dry run by default).
+Run `bichal compat run --mod . --build '<one JSON entry from the plan>'` for each build on Linux. The server check starts a flat world on a loopback port and stops it after startup. It checks loading and shutdown. For a client check, join with two players, turn past the edge of the bar, hold Tab, test sneaking and dimension changes, then preview and cancel a player edit with F8.

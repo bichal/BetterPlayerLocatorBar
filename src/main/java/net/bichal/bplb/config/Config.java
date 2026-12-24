@@ -3,7 +3,6 @@ package net.bichal.bplb.config;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
-import net.bichal.bplb.client.render.RenderAddons;
 import net.bichal.bplb.util.Constants;
 import net.bichal.bplb.platform.Platform;
 import net.minecraft.util.Mth;
@@ -111,7 +110,9 @@ public class Config {
         target.adjustToFov = source.adjustToFov;
         target.fovMultiplier = source.fovMultiplier;
         target.playerConfigs.clear();
-        target.playerConfigs.putAll(source.playerConfigs);
+        source.playerConfigs.forEach((name, appearance) -> {
+            if (appearance != null) target.playerConfigs.put(name, new PlayerAppearance(appearance));
+        });
         target.playerExpandedStates.clear();
         target.playerExpandedStates.putAll(source.playerExpandedStates);
     }
@@ -248,13 +249,9 @@ public class Config {
         return instance;
     }
 
-    private static UUID getUuidFromCache(String name) {
-        return RenderAddons.getUuidFromCache(name);
-    }
-
     public void setPlayerExpanded(String playerName, boolean expanded) {
         playerExpandedStates.put(playerName, expanded);
-        save();
+        if (this == instance) save();
     }
 
     public boolean isPlayerExpanded(String playerName) {
@@ -267,7 +264,7 @@ public class Config {
 
     private <T> void set(T value, Consumer<T> setter) {
         setter.accept(value);
-        save();
+        if (this == instance) save();
     }
 
     public Map<String, PlayerAppearance> getPlayerConfigs() {
@@ -300,19 +297,9 @@ public class Config {
                 return;
             }
 
-            Map<String, PlayerAppearance> toSave = new HashMap<>();
-            for (Map.Entry<String, PlayerAppearance> entry : playerConfigs.entrySet()) {
-                UUID uuid = getUuidFromCache(entry.getKey());
-                if (uuid != null) {
-                    PlayerAppearance pa = entry.getValue();
-                    pa.playerUuid = uuid;
-                    pa.playerName = entry.getKey();
-                    toSave.put(entry.getKey(), pa);
-                }
-            }
-
+            // Names and UUIDs are resolved when the screen applies its draft. Preserve offline overrides.
             try (FileWriter writer = new FileWriter(PLAYERS_FILE)) {
-                GSON.toJson(toSave, writer);
+                GSON.toJson(playerConfigs, writer);
             }
         } catch (IOException e) {
             Constants.LOGGER.error("Error saving players config", e);
@@ -378,6 +365,19 @@ public class Config {
 
     @SuppressWarnings("unused")
     public static class PlayerAppearance {
+        public PlayerAppearance() {}
+
+        private PlayerAppearance(PlayerAppearance source) {
+            playerName = source.playerName;
+            playerUuid = source.playerUuid;
+            dotType = source.dotType;
+            iconBorderStyle = source.iconBorderStyle;
+            iconBorderType = source.iconBorderType;
+            arrowType = source.arrowType;
+            color = source.color;
+            textureHeadOverride = source.textureHeadOverride;
+        }
+
         public String playerName;
         public UUID playerUuid;
         public String dotType;

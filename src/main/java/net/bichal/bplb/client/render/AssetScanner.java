@@ -54,6 +54,10 @@ public class AssetScanner {
         return result;
     }
 
+    public static void clearDimensions() {
+        dimensionCache.clear();
+    }
+
     public static Dimension getTextureDimensions(ResourceLocation id) {
         return dimensionCache.computeIfAbsent(id, key -> {
             try {

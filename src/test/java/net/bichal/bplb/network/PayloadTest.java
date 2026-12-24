@@ -63,6 +63,16 @@ class PayloadTest {
     }
 
     @Test
+    void closePlayersAtWorldBorderKeepBothCoordinates() {
+        var buf = buffer();
+        var position = new PositionUpdatePayload.PositionData(new UUID(0, 1), 29_999_980.5, 65, -29_999_980.5, 1);
+        new PositionUpdatePayload(List.of(), List.of(position), List.of()).write(buf);
+        var decoded = PositionUpdatePayload.read(buf).positions().getFirst();
+        assertEquals(position.x(), decoded.x(), 0.1);
+        assertEquals(position.z(), decoded.z(), 0.1);
+    }
+
+    @Test
     void emptyUpdateRoundTrip() {
         FriendlyByteBuf buf = buffer();
         PositionUpdatePayload.CODEC.encode(buf, new PositionUpdatePayload(List.of(), List.of(), List.of()));

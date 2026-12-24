@@ -66,6 +66,11 @@ public record PositionUpdatePayload(List<PlayerInfo> newPlayers, List<PositionDa
         return new PositionUpdatePayload(newPlayers, positions, disconnected);
     }
 
+    /** Walking closer can make a stationary target's last coordinates too coarse. */
+    public static boolean needsMorePrecision(double lastDistance, double distanceSq) {
+        return (lastDistance >= 64 && distanceSq < 64 * 64) || (lastDistance > 32 && distanceSq <= 32 * 32);
+    }
+
     private static byte determinePrecision(double distance) {
         if (distance <= 32.0) return PRECISION_ULTRA;
         if (distance < 64.0) return PRECISION_HIGH;
@@ -81,6 +86,9 @@ public record PositionUpdatePayload(List<PlayerInfo> newPlayers, List<PositionDa
         buf.writeVarInt(positions.size());
         for (PositionData pos : positions) {
             byte precision = determinePrecision(pos.distance());
+            // Near the world border hundredths of a block overflow a signed int.
+            if (precision == PRECISION_ULTRA && (Math.abs(pos.x()) > Integer.MAX_VALUE / 100.0
+                    || Math.abs(pos.z()) > Integer.MAX_VALUE / 100.0)) precision = PRECISION_HIGH;
             buf.writeByte(precision);
             buf.writeUUID(pos.uuid());
             switch (precision) {

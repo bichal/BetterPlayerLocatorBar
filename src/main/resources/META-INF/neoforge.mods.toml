@@ -9,7 +9,9 @@ version = "${mod_version}"
 displayName = "${mod_name}"
 authors = "${mod_authors}"
 displayURL = "https://github.com/bichal/BetterPlayerLocatorBar"
-logoFile = "assets/bplb/icon.png"
+iconFile = "assets/bplb/icon.png"
+bannerFile = "${mod_banner}"
+logoFile = "${mod_banner}"
 description = '''${mod_description}'''
 
 [[mixins]]
