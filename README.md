@@ -1,5 +1,3 @@
-<h1 align="center">Better Player Locator Bar</h1>
-
 <p align="center">
   <img src="./docs/media/banner.png" alt="Better Player Locator Bar" width="640">
 </p>
